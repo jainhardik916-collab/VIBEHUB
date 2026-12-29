@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="hi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vibe Hub</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+body{margin:0;font-family:sans-serif;background:#12082b;color:#fff;display:flex;justify-content:center}
+#app{width:100%;max-width:420px;padding:20px;box-sizing:border-box}
+h1{color:#b794ff;text-align:center}
+input{width:100%;padding:14px;font-size:18px;border-radius:12px;border:0;margin:8px 0;box-sizing:border-box}
+button{width:100%;padding:14px;font-size:18px;border:0;border-radius:12px;background:#b794ff;color:#12082b;font-weight:bold;margin:8px 0}
+button.alt{background:#2a1a55;color:#fff}
+#log{height:240px;overflow:auto;background:#1e1040;border-radius:12px;padding:10px;margin:8px 0}
+.hide{display:none}
+</style></head><body><div id="app">
+<h1>🎧 Vibe Hub</h1>
+<div id="home">
+<p>अपना नाम लिखो और सीधे जुड़ जाओ। कोई साइन अप नहीं।</p>
+<input id="name" placeholder="तुम्हारा नाम">
+<button onclick="go(true)">नया रूम बनाओ</button>
+<input id="code" placeholder="रूम कोड (दोस्त ने दिया हो तो)">
+<button class="alt" onclick="go(false)">रूम में जुड़ो</button>
+<p id="err"></p></div>
+<div id="room" class="hide">
+<p>रूम कोड: <b id="rc"></b></p>
+<button class="alt" onclick="share()">दोस्तों को लिंक भेजो</button>
+<p id="who"></p>
+<div id="log"></div>
+<input id="msg" placeholder="कुछ लिखो..." onkeydown="if(event.key=='Enter')send()">
+<button onclick="send()">भेजो</button>
+<button class="alt" id="mute" onclick="mute()">🎤 माइक चालू है</button>
+</div><div id="audios"></div></div>
+<script>
+let peer,stream,name,room,host,conns={},names={};
+const $=id=>document.getElementById(id);
+const q=new URLSearchParams(location.search).get('r');
+if(q)$('code').value=q;
+function log(t){const d=document.createElement('div');d.textContent=t;$('log').appendChild(d);$('log').scrollTop=1e9}
+function count(){$('who').textContent='रूम में '+(Object.keys(conns).length+1)+' लोग हैं'}
+async function go(h){
+ name=$('name').value.trim();
+ if(!name){$('err').textContent='पहले अपना नाम लिखो';return}
+ const c=$('code').value.trim().toLowerCase();
+ if(!h&&!c){$('err').textContent='रूम कोड लिखो';return}
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}
+ catch(e){$('err').textContent='बात करने के लिए माइक की इजाज़त दो';return}
+ host=h;room=h?Math.random().toString(36).slice(2,6):c;
+ peer=new Peer(h?'vibehub-'+room:undefined);
+ peer.on('error',e=>{$('err').textContent=e.type=='peer-unavailable'?'ये रूम नहीं मिला':'कुछ गड़बड़ हुई, फिर कोशिश करो'});
+ peer.on('open',()=>{
+  $('home').classList.add('hide');$('room').classList.remove('hide');
+  $('rc').textContent=room;count();
+  if(!h)link('vibehub-'+room);
+ });
+ peer.on('call',c=>{c.answer(stream);c.on('stream',s=>play(c.peer,s))});
+ peer.on('connection',setup);
+}
+function link(id){
+ setup(peer.connect(id));
+ peer.call(id,stream).on('stream',s=>play(id,s));
+}
+function setup(c){
+ c.on('open',()=>{
+  conns[c.peer]=c;count();
+  c.send({t:'hi',n:name});
+  if(host)c.send({t:'peers',l:Object.keys(conns).filter(x=>x!=c.peer)});
+ });
+ c.on('data',d=>{
+  if(d.t=='hi'){names[c.peer]=d.n;log('👋 '+d.n+' जुड़ गया')}
+  if(d.t=='peers')d.l.forEach(link);
+  if(d.t=='chat')log(d.n+': '+d.m);
+ });
+ c.on('close',()=>{
+  log('🚪 '+(names[c.peer]||'कोई')+' चला गया');
+  delete conns[c.peer];
+  const a=$('a'+c.peer);if(a)a.remove();
+  count();
+ });
+}
+function play(id,s){
+ if($('a'+id))return;
+ const a=document.createElement('audio');
+ a.id='a'+id;a.srcObject=s;a.autoplay=true;
+ $('audios').appendChild(a);
+}
+function send(){
+ const m=$('msg').value.trim();if(!m)return;
+ log('मैं: '+m);
+ Object.values(conns).forEach(c=>c.send({t:'chat',n:name,m}));
+ $('msg').value='';
+}
+function mute(){
+ const t=stream.getAudioTracks()[0];t.enabled=!t.enabled;
+ $('mute').textContent=t.enabled?'🎤 माइक चालू है':'🔇 माइक बंद है';
+}
+function share(){
+ const u=location.origin+location.pathname+'?r='+room;
+ if(navigator.share)navigator.share({title:'Vibe Hub',text:'मेरे रूम में आओ',url:u});
+ else{navigator.clipboard.writeText(u);alert('लिंक कॉपी हो गया')}
+}
+</script></body></html>
